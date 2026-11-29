@@ -46,6 +46,28 @@ class HelperInstaller {
          .replacingOccurrences(of: "\"", with: "\\\"")
     }
 
+    /// The shell script that installs and starts the helper. Runs as root.
+    func installScript(helperSrc: String, plistSrc: String) -> String {
+        let escapedHelperSrc = shellEscape(helperSrc)
+        let escapedPlistSrc = shellEscape(plistSrc)
+        let escapedHelperDest = shellEscape(helperDest)
+        let escapedPlistDest = shellEscape(plistDest)
+
+        return "/bin/mkdir -p /Library/PrivilegedHelperTools && " +
+            "/bin/cp '\(escapedHelperSrc)' '\(escapedHelperDest)' && " +
+            "/usr/sbin/chown root:wheel '\(escapedHelperDest)' && " +
+            "/bin/chmod 755 '\(escapedHelperDest)' && " +
+            "/bin/cp '\(escapedPlistSrc)' '\(escapedPlistDest)' && " +
+            "/usr/sbin/chown root:wheel '\(escapedPlistDest)' && " +
+            "/bin/chmod 644 '\(escapedPlistDest)' && " +
+            // An app downloaded with a browser is quarantined, and cp carries that onto
+            // the copies (even with -X). launchd on macOS 27 refuses to load a quarantined
+            // plist or program (error 155), so clear it. xattr fails when it is not set.
+            "{ /usr/bin/xattr -d com.apple.quarantine '\(escapedHelperDest)' '\(escapedPlistDest)' 2>/dev/null || true; } && " +
+            "/bin/launchctl bootout 'system/\(shellEscape(plistName))' 2>/dev/null; " +
+            "/bin/launchctl bootstrap system '\(escapedPlistDest)'"
+    }
+
     /// Install the helper daemon. Returns nil on success, or an error message.
     /// This method blocks while the admin dialog is displayed — call from a background thread.
     func install() -> String? {
@@ -53,21 +75,7 @@ class HelperInstaller {
             return "Helper binary not found in app bundle. Please rebuild the app."
         }
 
-        let escapedHelperSrc = shellEscape(helperSrc)
-        let escapedPlistSrc = shellEscape(plistSrc)
-        let escapedHelperDest = shellEscape(helperDest)
-        let escapedPlistDest = shellEscape(plistDest)
-
-        // Build the shell script that will run with admin privileges
-        let script = "/bin/mkdir -p /Library/PrivilegedHelperTools && " +
-            "/bin/cp '\(escapedHelperSrc)' '\(escapedHelperDest)' && " +
-            "/usr/sbin/chown root:wheel '\(escapedHelperDest)' && " +
-            "/bin/chmod 755 '\(escapedHelperDest)' && " +
-            "/bin/cp '\(escapedPlistSrc)' '\(escapedPlistDest)' && " +
-            "/usr/sbin/chown root:wheel '\(escapedPlistDest)' && " +
-            "/bin/chmod 644 '\(escapedPlistDest)' && " +
-            "/bin/launchctl bootout 'system/\(shellEscape(plistName))' 2>/dev/null; " +
-            "/bin/launchctl bootstrap system '\(escapedPlistDest)'"
+        let script = installScript(helperSrc: helperSrc, plistSrc: plistSrc)
 
         let escapedScript = appleScriptEscape(script)
         let appleScript = "do shell script \"\(escapedScript)\" with administrator privileges"

@@ -41,6 +41,11 @@ cp "Resources/$PLIST_NAME.plist" "$PLIST_DEST"
 chown root:wheel "$PLIST_DEST"
 chmod 644 "$PLIST_DEST"
 
+# A source tree downloaded with a browser is quarantined, and cp carries that
+# onto the copies. launchd on macOS 27 refuses to load a quarantined plist or
+# program (error 155), so clear it.
+xattr -d com.apple.quarantine "$HELPER_DEST" "$PLIST_DEST" 2>/dev/null || true
+
 # Load the daemon
 echo "Loading helper daemon..."
 launchctl load "$PLIST_DEST"
